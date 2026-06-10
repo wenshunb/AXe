@@ -341,6 +341,13 @@ struct TestHelpers {
             sourceRoot = testsDirectory.deletingLastPathComponent().path
         }
 
+        let commonBuildPath = URL(fileURLWithPath: sourceRoot)
+            .appendingPathComponent(".build/out/Products/Debug/axe")
+            .path
+        if FileManager.default.fileExists(atPath: commonBuildPath) {
+            return commonBuildPath
+        }
+
         let axePath = URL(fileURLWithPath: try resolveSwiftBinPath(sourceRoot: sourceRoot))
             .appendingPathComponent("axe")
             .path

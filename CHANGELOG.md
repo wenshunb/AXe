@@ -5,6 +5,12 @@ All notable changes to the AXe iOS testing framework will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Fixed Xcode 27 simulator HID compatibility when AXe is built against the patched idb frameworks, including key, touch, tap, type, accessibility, batch, and video command API compatibility.
+
 ## [v1.7.1] - 2026-06-02
 
 ### Added

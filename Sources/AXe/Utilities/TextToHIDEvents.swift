@@ -20,27 +20,27 @@ struct TextToHIDEvents {
     // MARK: - Simple Key Event Creation
     
     /// Creates key events for a character that doesn't require shift
-    private static func simpleKeyEvent(keyCode: Int) -> [FBSimulatorHIDEvent] {
+    private static func simpleKeyEvent(keyCode: Int) -> [AXeHIDEvent] {
         return [
-            .keyDown(UInt32(keyCode)),
-            .keyUp(UInt32(keyCode))
+            FBSimulatorHIDEvent.keyDown(UInt32(keyCode)),
+            FBSimulatorHIDEvent.keyUp(UInt32(keyCode))
         ]
     }
     
     /// Creates key events for a character that requires shift
-    private static func shiftedKeyEvent(keyCode: Int) -> [FBSimulatorHIDEvent] {
+    private static func shiftedKeyEvent(keyCode: Int) -> [AXeHIDEvent] {
         return [
-            .keyDown(225),          // Left Shift key down
-            .keyDown(UInt32(keyCode)),  // Target key down
-            .keyUp(UInt32(keyCode)),    // Target key up
-            .keyUp(225)             // Left Shift key up
+            FBSimulatorHIDEvent.keyDown(225),          // Left Shift key down
+            FBSimulatorHIDEvent.keyDown(UInt32(keyCode)),  // Target key down
+            FBSimulatorHIDEvent.keyUp(UInt32(keyCode)),    // Target key up
+            FBSimulatorHIDEvent.keyUp(225)             // Left Shift key up
         ]
     }
     
     // MARK: - Character to HID Event Mapping
     
     /// Converts a single character to its corresponding HID events
-    private static func eventsForCharacter(_ character: Character) throws -> [FBSimulatorHIDEvent] {
+    private static func eventsForCharacter(_ character: Character) throws -> [AXeHIDEvent] {
         let charString = String(character)
         let keyEvent = KeyEvent.keyCodeForString(charString)
         
@@ -74,10 +74,10 @@ struct TextToHIDEvents {
     
     /// Converts a text string to a sequence of HID events
     /// - Parameter text: The text string to convert
-    /// - Returns: An array of FBSimulatorHIDEvent objects representing the key presses
+    /// - Returns: An array of HID event objects representing the key presses
     /// - Throws: TextConversionError.unsupportedCharacter if any character is not supported
-    static func convertTextToHIDEvents(_ text: String) throws -> [FBSimulatorHIDEvent] {
-        var events: [FBSimulatorHIDEvent] = []
+    static func convertTextToHIDEvents(_ text: String) throws -> [AXeHIDEvent] {
+        var events: [AXeHIDEvent] = []
         
         for character in text {
             let characterEvents = try eventsForCharacter(character)
@@ -86,4 +86,4 @@ struct TextToHIDEvents {
         
         return events
     }
-} 
+}

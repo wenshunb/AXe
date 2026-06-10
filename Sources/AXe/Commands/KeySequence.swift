@@ -70,7 +70,7 @@ struct KeySequence: AsyncParsableCommand {
         logger.info().log("Delay between keys: \(keyDelay) seconds")
 
         // Create sequence of key events
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
         
         for (index, keycode) in parsedKeycodes.enumerated() {
             // Add key press event
@@ -85,7 +85,7 @@ struct KeySequence: AsyncParsableCommand {
         }
         
         // Create composite event
-        let sequenceEvent = FBSimulatorHIDEvent(events: events)
+        let sequenceEvent = composeHIDEvents(events)
         
         // Perform the key sequence event
         try await HIDInteractor

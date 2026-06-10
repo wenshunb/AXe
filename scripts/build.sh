@@ -6,8 +6,9 @@ set -o pipefail
 
 # Environment and Configuration
 IDB_CHECKOUT_DIR="${IDB_CHECKOUT_DIR:-./idb_checkout}"
-IDB_GIT_REF="${IDB_GIT_REF:-76639e4d0e1741adf391cab36f19fbc59378153e}"
-IDB_PATCHES_DIR="${IDB_PATCHES_DIR:-./patches/idb}"
+IDB_GIT_URL="${IDB_GIT_URL:-https://github.com/wenshunb/idb.git}"
+IDB_GIT_REF="${IDB_GIT_REF:-6296a950401f2f366f20dd14748c90d70b656245}"
+IDB_PATCHES_DIR="${IDB_PATCHES_DIR:-}"
 BUILD_OUTPUT_DIR="${BUILD_OUTPUT_DIR:-./build_products}"
 DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-./build_derived_data}"
 BUILD_XCFRAMEWORK_DIR="${BUILD_XCFRAMEWORK_DIR:-${BUILD_OUTPUT_DIR}/XCFrameworks}"
@@ -111,20 +112,25 @@ function verify_macho_has_arch() {
   fi
 }
 
-function verify_fbsimulatorcontrol_has_xctest_client_type_patch() {
+function verify_fbsimulatorcontrol_has_coredevice_hid_helper() {
   local binary_path="$1"
 
   if [[ ! -f "$binary_path" ]]; then
-    echo "❌ Error: FBSimulatorControl binary not found for accessibility patch verification: $binary_path"
+    echo "❌ Error: FBSimulatorControl binary not found for CoreDevice helper verification: $binary_path"
     exit 1
   fi
 
-  local client_type_references
-  client_type_references=$(strings -a "$binary_path" | grep -F "setClientType:" || true)
-  if [[ -z "$client_type_references" ]]; then
-    echo "❌ Error: FBSimulatorControl is missing the XCTest accessibility client type patch"
-    echo "   Expected to find selector reference 'setClientType:' in: $binary_path"
-    echo "   Rebuild IDB frameworks after applying patches/idb/accessibility-client-type-for-xctest.patch."
+  if ! should_bundle_coredevice_hid_helper; then
+    return
+  fi
+
+  local framework_contents_dir
+  local helper_path
+  framework_contents_dir="$(dirname "$binary_path")"
+  helper_path="${framework_contents_dir}/Resources/idb_coredevice_hid_helper"
+  if [[ ! -x "$helper_path" ]]; then
+    echo "❌ Error: FBSimulatorControl is missing the Xcode 27 CoreDevice HID helper"
+    echo "   Expected executable helper at: $helper_path"
     exit 1
   fi
 }
@@ -144,6 +150,16 @@ function invoke_xcodebuild() {
   fi
 
   return $exit_code
+}
+
+function xcode_major_version() {
+  xcodebuild -version | awk '/^Xcode / { split($2, version, "."); print version[1]; exit }'
+}
+
+function should_bundle_coredevice_hid_helper() {
+  local major_version
+  major_version=$(xcode_major_version)
+  [[ -n "$major_version" && "$major_version" -ge 27 ]]
 }
 
 function swift_build_bin_path() {
@@ -181,21 +197,24 @@ function copy_resource_bundle() {
 
 function clone_idb_repo() {
   if [ ! -d $IDB_CHECKOUT_DIR ]; then
-    print_info "Creating $IDB_DIRECTORY directory and cloning idb repository..."
-    git clone https://github.com/facebook/idb.git $IDB_CHECKOUT_DIR
+    print_info "Creating $IDB_CHECKOUT_DIR directory and cloning idb repository..."
+    git clone "$IDB_GIT_URL" $IDB_CHECKOUT_DIR
     (cd $IDB_CHECKOUT_DIR && git checkout "$IDB_GIT_REF")
     print_success "idb repository cloned at $IDB_GIT_REF."
     apply_idb_patches
+    generate_idb_projects
   else
-    print_info "Updating idb repository to $IDB_GIT_REF..."
+    print_info "Updating idb repository from $IDB_GIT_URL to $IDB_GIT_REF..."
+    (cd $IDB_CHECKOUT_DIR && git remote set-url origin "$IDB_GIT_URL")
     (cd $IDB_CHECKOUT_DIR && git fetch --all --tags --prune && git reset --hard "$IDB_GIT_REF")
     print_success "idb repository updated to $IDB_GIT_REF."
     apply_idb_patches
+    generate_idb_projects
   fi
 }
 
 function apply_idb_patches() {
-  if [ ! -d "$IDB_PATCHES_DIR" ]; then
+  if [[ -z "$IDB_PATCHES_DIR" || ! -d "$IDB_PATCHES_DIR" ]]; then
     return
   fi
 
@@ -228,6 +247,25 @@ function apply_idb_patches() {
     fi
   done
   shopt -u nullglob
+}
+
+function generate_idb_projects() {
+  if [[ -d "${FBSIMCONTROL_PROJECT}" ]]; then
+    return
+  fi
+
+  if [[ ! -x "${IDB_CHECKOUT_DIR}/build.sh" ]]; then
+    echo "❌ Error: IDB checkout does not contain ${FBSIMCONTROL_PROJECT} or an executable build.sh to generate it."
+    exit 1
+  fi
+
+  print_info "Generating IDB Xcode projects..."
+  (cd "${IDB_CHECKOUT_DIR}" && ./build.sh generate)
+
+  if [[ ! -d "${FBSIMCONTROL_PROJECT}" ]]; then
+    echo "❌ Error: IDB project was not generated at ${FBSIMCONTROL_PROJECT}"
+    exit 1
+  fi
 }
 
 # Function to build a single framework
@@ -263,10 +301,58 @@ function framework_build() {
 
   if [ $build_exit_code -eq 0 ]; then
     print_success "Framework ${scheme_name} built successfully!"
+    if [[ "${scheme_name}" == "FBSimulatorControl" ]]; then
+      bundle_coredevice_hid_helper
+    fi
   else
     echo "❌ Error: Framework ${scheme_name} build failed with exit code ${build_exit_code}"
     exit $build_exit_code
   fi
+}
+
+function bundle_coredevice_hid_helper() {
+  if ! should_bundle_coredevice_hid_helper; then
+    print_info "Skipping CoreDevice HID helper bundling; Xcode < 27"
+    return
+  fi
+
+  local helper_project="${IDB_CHECKOUT_DIR}/Shims/CoreDeviceHID/FBCoreDeviceHIDHelper.xcodeproj"
+  local helper_path="${DERIVED_DATA_PATH}/Build/Products/${FRAMEWORK_CONFIGURATION}/idb_coredevice_hid_helper"
+  local framework_path="${DERIVED_DATA_PATH}/Build/Products/${FRAMEWORK_CONFIGURATION}/FBSimulatorControl.framework"
+  local resources_path="${framework_path}/Versions/A/Resources"
+  local destination_path="${resources_path}/idb_coredevice_hid_helper"
+
+  if [[ ! -d "${helper_project}" ]]; then
+    echo "❌ Error: CoreDevice HID helper project not found at ${helper_project}"
+    exit 1
+  fi
+
+  print_subsection "🔧" "Building CoreDevice HID helper"
+  invoke_xcodebuild \
+    -project "${helper_project}" \
+    -scheme "idb_coredevice_hid_helper" \
+    -sdk "${FRAMEWORK_SDK}" \
+    -destination "generic/platform=macOS" \
+    -configuration "${FRAMEWORK_CONFIGURATION}" \
+    -derivedDataPath "${DERIVED_DATA_PATH}" \
+    build \
+    ONLY_ACTIVE_ARCH=YES
+
+  if [[ ! -x "${helper_path}" ]]; then
+    echo "❌ Error: CoreDevice HID helper not found or executable at ${helper_path}"
+    exit 1
+  fi
+  if [[ ! -d "${framework_path}" ]]; then
+    echo "❌ Error: FBSimulatorControl.framework not found at ${framework_path}"
+    exit 1
+  fi
+
+  print_info "Bundling CoreDevice HID helper into FBSimulatorControl.framework..."
+  mkdir -p "${resources_path}"
+  cp -f "${helper_path}" "${destination_path}"
+  chmod 755 "${destination_path}"
+  codesign --force --sign - --timestamp=none "${destination_path}"
+  print_success "CoreDevice HID helper bundled at ${destination_path}"
 }
 
 # Function to install a single framework to Frameworks/
@@ -288,6 +374,22 @@ function install_framework() {
   print_info "Copying ${built_framework_path} to ${final_framework_install_dir}/"
   cp -R "${built_framework_path}" "${final_framework_install_dir}/"
   print_success "Framework ${scheme_name}.framework installed to ${final_framework_install_dir}/"
+}
+
+function install_private_headers() {
+  local source_private_headers="${IDB_CHECKOUT_DIR}/PrivateHeaders"
+  local destination_private_headers="${BUILD_OUTPUT_DIR}/PrivateHeaders"
+
+  if [[ ! -d "${source_private_headers}" ]]; then
+    print_warning "IDB PrivateHeaders directory not found: ${source_private_headers}"
+    return
+  fi
+
+  print_info "Installing IDB private module maps to ${destination_private_headers}..."
+  rm -rf "${destination_private_headers}"
+  mkdir -p "${destination_private_headers}"
+  cp -R "${source_private_headers}/." "${destination_private_headers}/"
+  print_success "IDB private module maps installed to ${destination_private_headers}"
 }
 
 # Function to create a single XCFramework
@@ -351,18 +453,28 @@ function resign_framework() {
     # First, sign all dynamic libraries and binaries inside the framework
     print_info "Signing embedded binaries in ${framework_name}..."
 
-    # Find and sign all .dylib files recursively
-    find "$framework_path" -name "*.dylib" -type f | while read -r dylib_path; do
-      print_info "  Signing dylib: $(basename "$dylib_path")"
+    local main_framework_binary
+    main_framework_binary="$(resolve_framework_binary "$framework_path" "${framework_name%.framework}" || true)"
+
+    # Find and sign nested Mach-O files recursively before signing the framework bundle.
+    find "$framework_path" -type f | while read -r mach_o_path; do
+      if [[ "$mach_o_path" == "$main_framework_binary" ]]; then
+        continue
+      fi
+      if ! file "$mach_o_path" | grep -q "Mach-O"; then
+        continue
+      fi
+
+      print_info "  Signing embedded Mach-O: $(basename "$mach_o_path")"
       codesign_with_retry --force \
         --sign "${CODESIGN_IDENTITY}" \
         --options runtime \
         --timestamp \
         --verbose \
-        "$dylib_path"
+        "$mach_o_path"
 
       if [ $? -ne 0 ]; then
-        echo "❌ Error: Failed to sign dylib: $dylib_path"
+        echo "❌ Error: Failed to sign embedded Mach-O: $mach_o_path"
         exit 1
       fi
     done
@@ -594,7 +706,7 @@ function verify_xcframework_inputs() {
     verify_macho_has_arch "${framework_binary}" "arm64"
     verify_macho_has_arch "${framework_binary}" "x86_64"
     if [[ "${framework_name}" == "FBSimulatorControl" ]]; then
-      verify_fbsimulatorcontrol_has_xctest_client_type_patch "${framework_binary}"
+      verify_fbsimulatorcontrol_has_coredevice_hid_helper "${framework_binary}"
     fi
   done
 
@@ -631,7 +743,7 @@ function verify_release_architectures() {
     verify_macho_has_arch "${framework_binary}" "arm64"
     verify_macho_has_arch "${framework_binary}" "x86_64"
     if [[ "${framework_name}" == "FBSimulatorControl" ]]; then
-      verify_fbsimulatorcontrol_has_xctest_client_type_patch "${framework_binary}"
+      verify_fbsimulatorcontrol_has_coredevice_hid_helper "${framework_binary}"
     fi
   done
 
@@ -944,6 +1056,9 @@ Commands:
 
 Environment Variables:
   IDB_CHECKOUT_DIR       Directory for IDB repository (default: ./idb_checkout)
+  IDB_GIT_URL            IDB repository URL (default: https://github.com/wenshunb/idb.git)
+  IDB_GIT_REF            IDB commit/ref (default: 6296a950401f2f366f20dd14748c90d70b656245)
+  IDB_PATCHES_DIR        Optional directory of patches to apply to IDB before building (default: none)
   BUILD_OUTPUT_DIR       Directory for build outputs (default: ./build_products)
   DERIVED_DATA_PATH      Directory for derived data (default: ./build_derived_data)
   TEMP_DIR               Temporary directory for final packages (default: system temp)
@@ -991,6 +1106,7 @@ function cmd_install() {
   install_framework "XCTestBootstrap" "${BUILD_OUTPUT_DIR}"
   install_framework "FBSimulatorControl" "${BUILD_OUTPUT_DIR}"
   install_framework "FBDeviceControl" "${BUILD_OUTPUT_DIR}"
+  install_private_headers
 }
 
 function cmd_strip() {
@@ -1075,6 +1191,8 @@ function cmd_build() {
   print_section "🚀" "IDB Framework Builder for AXe Project"
 
   print_info "IDB Checkout Directory: ${IDB_CHECKOUT_DIR}"
+  print_info "IDB Repository URL: ${IDB_GIT_URL}"
+  print_info "IDB Git Ref: ${IDB_GIT_REF}"
   print_info "Build Output Directory: ${BUILD_OUTPUT_DIR}"
   print_info "Derived Data Path: ${DERIVED_DATA_PATH}"
   print_info "XCFramework Output Directory: ${BUILD_XCFRAMEWORK_DIR}"

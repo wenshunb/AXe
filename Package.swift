@@ -1,5 +1,22 @@
 // swift-tools-version:5.10
+import Foundation
 import PackageDescription
+
+let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+let privateHeadersPath = "\(packageRoot)/build_products/PrivateHeaders"
+let privateHeaderModules = [
+    "AccessibilityPlatformTranslation",
+    "CoreSimulator",
+    "CoreSimDeviceIO",
+    "CoreSimulatorUtilities",
+    "SimulatorKit",
+    "SimulatorApp",
+    "AXRuntime"
+]
+let privateHeaderFlags = ["-Xcc", "-I\(privateHeadersPath)"]
+let privateModuleMapFlags = privateHeaderFlags + privateHeaderModules.flatMap {
+    ["-Xcc", "-fmodule-map-file=\(privateHeadersPath)/\($0)/module.modulemap"]
+}
 
 let package = Package(
     name: "AXe",
@@ -39,7 +56,7 @@ let package = Package(
                 .copy("Resources/skills")
             ],
             swiftSettings: [
-                .unsafeFlags(["-parse-as-library"])
+                .unsafeFlags(["-parse-as-library"] + privateModuleMapFlags)
             ],
             linkerSettings: [
                 // For XCFrameworks, rpath can often be just @executable_path
@@ -56,7 +73,10 @@ let package = Package(
         .testTarget(
             name: "AXeTests",
             dependencies: ["AXe", "AXeCore"],
-            path: "Tests"
+            path: "Tests",
+            swiftSettings: [
+                .unsafeFlags(privateModuleMapFlags)
+            ]
         ),
         .plugin(
             name: "VersionPlugin",

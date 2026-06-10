@@ -111,7 +111,7 @@ struct Swipe: AsyncParsableCommand {
         )
 
         // Create swipe events with timing controls
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
         
         // Add pre-delay if specified
         if let preDelay = preDelay, preDelay > 0 {
@@ -137,7 +137,7 @@ struct Swipe: AsyncParsableCommand {
         }
         
         // Execute the swipe sequence
-        let finalEvent = events.count == 1 ? events[0] : FBSimulatorHIDEvent(events: events)
+        let finalEvent = composeHIDEvents(events)
         
         // Perform the swipe event
         try await HIDInteractor

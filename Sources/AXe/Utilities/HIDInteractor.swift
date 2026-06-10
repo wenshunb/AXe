@@ -1,7 +1,6 @@
 import Foundation
 import FBControlCore
 import FBSimulatorControl
-import ObjectiveC
 
 // MARK: - HID Interactor
 @MainActor
@@ -58,9 +57,9 @@ struct HIDInteractor {
         return Session(simulatorUDID: simulatorUDID, simulator: simulator, hid: hid)
     }
 
-    static func performHIDEvent(_ event: FBSimulatorHIDEvent, in session: Session, logger: AxeLogger) async throws {
+    static func performHIDEvent(_ event: AXeHIDEvent, in session: Session, logger: AxeLogger) async throws {
         logger.info().log("Performing HID event...")
-        let eventFuture = event.perform(on: session.hid)
+        let eventFuture = event.sendOn(hid: session.hid)
         _ = try await FutureBridge.value(eventFuture)
         logger.info().log("HID event performed successfully.")
 
@@ -70,7 +69,7 @@ struct HIDInteractor {
         }
     }
 
-    static func performHIDEvent(_ event: FBSimulatorHIDEvent, for simulatorUDID: String, logger: AxeLogger) async throws {
+    static func performHIDEvent(_ event: AXeHIDEvent, for simulatorUDID: String, logger: AxeLogger) async throws {
         let session = try await makeSession(for: simulatorUDID, logger: logger)
         try await performHIDEvent(event, in: session, logger: logger)
     }
@@ -82,7 +81,7 @@ struct HIDInteractor {
         steps: Int,
         initialHold: TimeInterval,
         finalHold: TimeInterval
-    ) throws -> FBSimulatorHIDEvent {
+    ) throws -> AXeHIDEvent {
         guard duration >= 0 else {
             throw CLIError(errorDescription: "Drag duration must be non-negative.")
         }
@@ -95,20 +94,20 @@ struct HIDInteractor {
 
         let movePoints = try compositeDragMovePoints(from: start, to: end, steps: steps)
         let stepDelay = duration / Double(steps)
-        var events: [FBSimulatorHIDEvent] = [
-            .touchDownAt(x: start.x, y: start.y),
-            .delay(initialHold)
+        var events: [AXeHIDEvent] = [
+            FBSimulatorHIDEvent.touchDownAt(x: start.x, y: start.y),
+            FBSimulatorHIDEvent.delay(initialHold)
         ]
 
         for point in movePoints {
-            events.append(.delay(stepDelay))
-            events.append(try touchMoveEvent(x: point.x, y: point.y))
+            events.append(FBSimulatorHIDEvent.delay(stepDelay))
+            events.append(FBSimulatorHIDEvent.touchDownAt(x: point.x, y: point.y))
         }
 
-        events.append(.delay(finalHold))
-        events.append(.touchUpAt(x: end.x, y: end.y))
+        events.append(FBSimulatorHIDEvent.delay(finalHold))
+        events.append(FBSimulatorHIDEvent.touchUpAt(x: end.x, y: end.y))
 
-        return FBSimulatorHIDEvent(events: events)
+        return composeHIDEvents(events)
     }
 
     static func compositeDragMovePoints(
@@ -127,19 +126,6 @@ struct HIDInteractor {
                 y: start.y + ((end.y - start.y) * progress)
             )
         }
-    }
-
-    private static func touchMoveEvent(x: Double, y: Double) throws -> FBSimulatorHIDEvent {
-        typealias TouchMoveIMP = @convention(c) (AnyClass, Selector, Double, Double) -> FBSimulatorHIDEvent
-
-        let selector = NSSelectorFromString("touchMoveAtX:y:")
-        guard let method = class_getClassMethod(FBSimulatorHIDEvent.self, selector) else {
-            throw CLIError(errorDescription: "FBSimulatorHIDEvent does not support touch move events.")
-        }
-
-        let implementation = method_getImplementation(method)
-        let touchMove = unsafeBitCast(implementation, to: TouchMoveIMP.self)
-        return touchMove(FBSimulatorHIDEvent.self, selector, x, y)
     }
 
     static func performCompositeDrag(
@@ -218,8 +204,7 @@ struct HIDInteractor {
         }
 
         logger.info().log("Creating new HID connection for simulator \(simulator.udid)...")
-        let hidFuture = simulator.connectToHID()
-        let hid = try await FutureBridge.value(hidFuture)
+        let hid = try await simulator.connectToHID()
 
         hidConnections[simulator.udid] = hid
         logger.info().log("HID connection created and cached for simulator \(simulator.udid)")

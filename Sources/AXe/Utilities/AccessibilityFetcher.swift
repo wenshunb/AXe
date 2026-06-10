@@ -25,16 +25,17 @@ struct AccessibilityFetcher {
             throw CLIError(errorDescription: "Simulator with UDID \(simulatorUDID) not found in set.")
         }
 
-        // FBSimulator conforms to FBAccessibilityCommands.
-        let accessibilityInfoFuture: FBFuture<AnyObject>
+        let options = FBAccessibilityRequestOptions(nestedFormat: true, enableLogging: true)
+        let element: FBAccessibilityElement
         if let point {
-            accessibilityInfoFuture = target.accessibilityElement(at: point.cgPoint, nestedFormat: true)
+            element = try await target.accessibilityElement(at: point.cgPoint)
         } else {
-            accessibilityInfoFuture = target.accessibilityElements(withNestedFormat: true)
+            element = try await target.accessibilityElementForFrontmostApplication()
         }
+        defer { element.close() }
 
-        let infoAnyObject: AnyObject = try await FutureBridge.value(accessibilityInfoFuture)
-        return try serializeAccessibilityInfo(infoAnyObject)
+        let response = try element.serialize(with: options)
+        return try serializeAccessibilityInfo(response.elements)
     }
 
     static func fetchAccessibilityElements(for simulatorUDID: String, logger: AxeLogger) async throws -> [AccessibilityElement] {
@@ -49,7 +50,7 @@ struct AccessibilityFetcher {
         return [root]
     }
 
-    private static func serializeAccessibilityInfo(_ accessibilityInfo: AnyObject) throws -> Data {
+    private static func serializeAccessibilityInfo(_ accessibilityInfo: Any) throws -> Data {
         if let nsDict = accessibilityInfo as? NSDictionary {
             return try JSONSerialization.data(withJSONObject: nsDict, options: [.prettyPrinted])
         }

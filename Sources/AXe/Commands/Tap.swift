@@ -155,18 +155,18 @@ struct Tap: AsyncParsableCommand {
                 logger: logger
             )
         case .simulator:
-            var events: [FBSimulatorHIDEvent] = []
+            var events: [AXeHIDEvent] = []
             if let preDelay, preDelay > 0 {
                 logger.info().log("Pre-delay: \(preDelay)s")
-                events.append(.delay(preDelay))
+                events.append(FBSimulatorHIDEvent.delay(preDelay))
             }
-            events.append(.tapAt(x: physicalPoint.x, y: physicalPoint.y))
+            events.append(FBSimulatorHIDEvent.tapAt(x: physicalPoint.x, y: physicalPoint.y))
             if let postDelay, postDelay > 0 {
                 logger.info().log("Post-delay: \(postDelay)s")
-                events.append(.delay(postDelay))
+                events.append(FBSimulatorHIDEvent.delay(postDelay))
             }
 
-            let finalEvent = events.count == 1 ? events[0] : FBSimulatorHIDEvent(events: events)
+            let finalEvent = composeHIDEvents(events)
             try await HIDInteractor.performHIDEvent(finalEvent, for: simulatorUDID, logger: logger)
         case .automatic:
             throw CLIError(errorDescription: "Unexpected tap style resolution.")

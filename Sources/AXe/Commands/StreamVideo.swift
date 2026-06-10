@@ -179,24 +179,16 @@ struct StreamVideo: AsyncParsableCommand {
 
         do {
             let config = FBVideoStreamConfiguration(
-                encoding: .BGRA,
-                framesPerSecond: nil,
-                compressionQuality: NSNumber(value: Double(quality) / 100.0),
+                format: FBVideoStreamFormat.bgra(),
+                framesPerSecond: NSNumber(value: fps),
+                rateControl: FBVideoStreamRateControl.quality(NSNumber(value: Double(quality) / 100.0)),
                 scaleFactor: NSNumber(value: scale),
-                avgBitrate: nil,
                 keyFrameRate: nil
             )
 
             let stdoutConsumer = FBFileWriter.syncWriter(withFileDescriptor: STDOUT_FILENO, closeOnEndOfFile: false)
-            let videoStreamFuture = simulator.createStream(with: config)
-            let videoStream = try await FutureBridge.value(videoStreamFuture)
-            let startFuture = videoStream.startStreaming(stdoutConsumer)
-
-            startFuture.onQueue(BridgeQueues.videoStreamQueue, notifyOfCompletion: { future in
-                if let error = future.error {
-                    FileHandle.standardError.write(Data("Stream initialization error: \(error)\n".utf8))
-                }
-            })
+            let videoStream = try await simulator.createStream(configuration: config)
+            try await videoStream.startStreamingAsync(stdoutConsumer)
 
             try await Task.sleep(nanoseconds: 1_000_000_000)
             FileHandle.standardError.write(Data("BGRA stream is now running...\n".utf8))
@@ -212,19 +204,8 @@ struct StreamVideo: AsyncParsableCommand {
             }
 
             FileHandle.standardError.write(Data("\nStopping BGRA stream...\n".utf8))
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                BridgeQueues.videoStreamQueue.async {
-                    let stopFuture = videoStream.stopStreaming()
-                    stopFuture.onQueue(BridgeQueues.videoStreamQueue, notifyOfCompletion: { future in
-                        FileHandle.standardError.write(Data("BGRA stream stopped\n".utf8))
-                        if let error = future.error {
-                            continuation.resume(throwing: error)
-                        } else {
-                            continuation.resume(returning: ())
-                        }
-                    })
-                }
-            }
+            try await videoStream.stopStreamingAsync()
+            FileHandle.standardError.write(Data("BGRA stream stopped\n".utf8))
         } catch {
             throw CLIError(errorDescription: "Failed to stream BGRA video: \(error.localizedDescription)")
         }

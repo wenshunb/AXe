@@ -62,7 +62,7 @@ struct Key: AsyncParsableCommand {
         }
 
         // Create key HID event
-        let keyEvent: FBSimulatorHIDEvent
+        let keyEvent: AXeHIDEvent
         
         if let duration = duration {
             // For duration-based presses, we need to create separate down/up events with delay
@@ -70,7 +70,7 @@ struct Key: AsyncParsableCommand {
             let delayEvent = FBSimulatorHIDEvent.delay(duration)
             let keyUpEvent = FBSimulatorHIDEvent.keyUp(UInt32(keycode))
             
-            keyEvent = FBSimulatorHIDEvent(events: [
+            keyEvent = composeHIDEvents([
                 keyDownEvent,
                 delayEvent,
                 keyUpEvent

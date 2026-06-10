@@ -186,7 +186,7 @@ struct Gesture: AsyncParsableCommand {
         logger.info().log("Duration: \(gestureDuration)s, Delta: \(gestureDelta)px")
         
         // Create gesture events with timing controls
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
         
         // Add pre-delay if specified
         if let preDelay = preDelay, preDelay > 0 {
@@ -212,7 +212,7 @@ struct Gesture: AsyncParsableCommand {
         }
         
         // Execute the gesture sequence
-        let finalEvent = events.count == 1 ? events[0] : FBSimulatorHIDEvent(events: events)
+        let finalEvent = composeHIDEvents(events)
         
         try await HIDInteractor
             .performHIDEvent(

@@ -9,18 +9,18 @@ protocol BatchConvertible {
 
 private func buildDelayedEvent(
     preDelay: Double?,
-    mainEvent: FBSimulatorHIDEvent,
+    mainEvent: AXeHIDEvent,
     postDelay: Double?
-) -> FBSimulatorHIDEvent {
-    var events: [FBSimulatorHIDEvent] = []
+) -> AXeHIDEvent {
+    var events: [AXeHIDEvent] = []
     if let preDelay, preDelay > 0 {
-        events.append(.delay(preDelay))
+        events.append(FBSimulatorHIDEvent.delay(preDelay))
     }
     events.append(mainEvent)
     if let postDelay, postDelay > 0 {
-        events.append(.delay(postDelay))
+        events.append(FBSimulatorHIDEvent.delay(postDelay))
     }
-    return events.count == 1 ? events[0] : FBSimulatorHIDEvent(events: events)
+    return composeHIDEvents(events)
 }
 
 private func resolveBatchTapPoint(
@@ -209,30 +209,30 @@ extension Touch: BatchConvertible {
 extension Button: BatchConvertible {
     func toBatchPrimitives(context: BatchContext, logger: AxeLogger) async throws -> [BatchPrimitive] {
         if let duration {
-            let composite = FBSimulatorHIDEvent(events: [
-                .buttonDown(buttonType.hidButton),
-                .delay(duration),
-                .buttonUp(buttonType.hidButton)
+            let composite = composeHIDEvents([
+                FBSimulatorHIDEvent.buttonDown(buttonType.hidButton),
+                FBSimulatorHIDEvent.delay(duration),
+                FBSimulatorHIDEvent.buttonUp(buttonType.hidButton)
             ])
             return [.hidMergeable(composite)]
         }
 
-        return [.hidMergeable(.shortButtonPress(buttonType.hidButton))]
+        return [.hidMergeable(FBSimulatorHIDEvent.shortButtonPress(buttonType.hidButton))]
     }
 }
 
 extension Key: BatchConvertible {
     func toBatchPrimitives(context: BatchContext, logger: AxeLogger) async throws -> [BatchPrimitive] {
         if let duration {
-            let composite = FBSimulatorHIDEvent(events: [
-                .keyDown(UInt32(keycode)),
-                .delay(duration),
-                .keyUp(UInt32(keycode))
+            let composite = composeHIDEvents([
+                FBSimulatorHIDEvent.keyDown(UInt32(keycode)),
+                FBSimulatorHIDEvent.delay(duration),
+                FBSimulatorHIDEvent.keyUp(UInt32(keycode))
             ])
             return [.hidMergeable(composite)]
         }
 
-        return [.hidMergeable(.shortKeyPress(UInt32(keycode)))]
+        return [.hidMergeable(FBSimulatorHIDEvent.shortKeyPress(UInt32(keycode)))]
     }
 }
 
@@ -240,16 +240,16 @@ extension KeySequence: BatchConvertible {
     func toBatchPrimitives(context: BatchContext, logger: AxeLogger) async throws -> [BatchPrimitive] {
         let parsedKeycodes = try parseCommaSeparatedIntsStrict(keycodesString, fieldName: "keycodes")
         let keyDelay = delay ?? 0.1
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
 
         for (index, keycode) in parsedKeycodes.enumerated() {
-            events.append(.shortKeyPress(UInt32(keycode)))
+            events.append(FBSimulatorHIDEvent.shortKeyPress(UInt32(keycode)))
             if index < parsedKeycodes.count - 1 && keyDelay > 0 {
-                events.append(.delay(keyDelay))
+                events.append(FBSimulatorHIDEvent.delay(keyDelay))
             }
         }
 
-        return [.hidMergeable(FBSimulatorHIDEvent(events: events))]
+        return [.hidMergeable(composeHIDEvents(events))]
     }
 }
 
@@ -257,16 +257,16 @@ extension KeyCombo: BatchConvertible {
     func toBatchPrimitives(context: BatchContext, logger: AxeLogger) async throws -> [BatchPrimitive] {
         let parsedModifiers = try parseCommaSeparatedIntsStrict(modifiersString, fieldName: "modifier keycodes")
 
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
         for modifier in parsedModifiers {
-            events.append(.keyDown(UInt32(modifier)))
+            events.append(FBSimulatorHIDEvent.keyDown(UInt32(modifier)))
         }
-        events.append(.shortKeyPress(UInt32(key)))
+        events.append(FBSimulatorHIDEvent.shortKeyPress(UInt32(key)))
         for modifier in parsedModifiers.reversed() {
-            events.append(.keyUp(UInt32(modifier)))
+            events.append(FBSimulatorHIDEvent.keyUp(UInt32(modifier)))
         }
 
-        return [.hidMergeable(FBSimulatorHIDEvent(events: events))]
+        return [.hidMergeable(composeHIDEvents(events))]
     }
 }
 
@@ -299,7 +299,7 @@ extension Type: BatchConvertible {
 
         switch context.typeSubmissionMode {
         case .composite:
-            return [.hidMergeable(FBSimulatorHIDEvent(events: hidEvents))]
+            return [.hidMergeable(composeHIDEvents(hidEvents))]
         case .chunked:
             let chunkSize = max(1, context.typeChunkSize)
             var primitives: [BatchPrimitive] = []
@@ -307,11 +307,10 @@ extension Type: BatchConvertible {
             while start < hidEvents.count {
                 let end = min(start + chunkSize, hidEvents.count)
                 let chunkEvents = Array(hidEvents[start..<end])
-                primitives.append(.hidBarrier(FBSimulatorHIDEvent(events: chunkEvents)))
+                primitives.append(.hidBarrier(composeHIDEvents(chunkEvents)))
                 start = end
             }
             return primitives
         }
     }
 }
-

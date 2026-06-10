@@ -10,9 +10,8 @@ func performGlobalSetup(logger: AxeLogger) async throws {
     // Check Xcode availability
     logger.info().log("Checking Xcode availability...")
     do {
-        let xcodePathFuture = FBXcodeDirectory.xcodeSelectDeveloperDirectory()
-        let xcodePath = try await FutureBridge.value(xcodePathFuture)        
-        if xcodePath.length == 0 {
+        let xcodePath = try FBXcodeDirectory.xcodeSelectDeveloperDirectory()
+        if xcodePath.isEmpty {
             let errorMessage = "Xcode is not available (xcode-select path is empty). FBSimulatorControl may not function correctly."
             logger.error().log(errorMessage)
             throw CLIError(errorDescription: errorMessage)
@@ -35,7 +34,13 @@ func performGlobalSetup(logger: AxeLogger) async throws {
         try FBSimulatorControlFrameworkLoader.xcodeFrameworks.loadPrivateFrameworks(logger)
         logger.info().log("Successfully loaded Xcode frameworks.")
 
-        // Explicitly check if the critical class is now available
+        if FBCoreDeviceHID.shouldHandleCurrentXcode() {
+            logger.info().log("Xcode 27+ detected; CoreDevice HID is available, so the legacy SimulatorKit HID client is not required.")
+            logger.info().log("Global setup complete.")
+            return
+        }
+
+        // Explicitly check if the critical class is now available on legacy HID hosts.
         let clientClassName = "SimulatorKit.SimDeviceLegacyHIDClient"
         let clientClass: AnyClass? = objc_lookUpClass(clientClassName)
         if clientClass == nil {

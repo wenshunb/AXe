@@ -87,7 +87,7 @@ struct Button: AsyncParsableCommand {
         }
 
         // Create button HID event
-        let buttonEvent: FBSimulatorHIDEvent
+        let buttonEvent: AXeHIDEvent
         
         if let duration = duration {
             // For duration-based presses, we need to create separate down/up events with delay
@@ -95,7 +95,7 @@ struct Button: AsyncParsableCommand {
             let delayEvent = FBSimulatorHIDEvent.delay(duration)
             let buttonUpEvent = FBSimulatorHIDEvent.buttonUp(buttonType.hidButton)
             
-            buttonEvent = FBSimulatorHIDEvent(events: [
+            buttonEvent = composeHIDEvents([
                 buttonDownEvent,
                 delayEvent,
                 buttonUpEvent

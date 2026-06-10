@@ -72,7 +72,7 @@ struct KeyCombo: AsyncParsableCommand {
 
         // Build composite event:
         //   modifierDown1, modifierDown2, ..., shortKeyPress(key), ..., modifierUp2, modifierUp1
-        var events: [FBSimulatorHIDEvent] = []
+        var events: [AXeHIDEvent] = []
 
         // Press modifiers down in order
         for modifier in parsedModifiers {
@@ -87,7 +87,7 @@ struct KeyCombo: AsyncParsableCommand {
             events.append(FBSimulatorHIDEvent.keyUp(UInt32(modifier)))
         }
 
-        let comboEvent = FBSimulatorHIDEvent(events: events)
+        let comboEvent = composeHIDEvents(events)
 
         try await HIDInteractor
             .performHIDEvent(
